@@ -14,7 +14,7 @@
 
 **Hypriv OS** is a lightweight, powerful, and secure **Universal Linux Server Management Platform**. Engineered with a native **Rust (Axum + Tokio)** backend and an intuitive browser-based OS desktop, it simplifies Linux server administration into a single unified dashboard.
 
-Whether you manage a single VPS or multi-tenant client infrastructure, **Hypriv OS** puts complete control at your fingertips:
+Whether you manage a single VPS or client hosting infrastructure, **Hypriv OS** puts complete control at your fingertips:
 - **Domain & Hosting + Nginx & SSL**: Deploy static, Node.js, or Python apps to custom domains with automated Nginx configs and Let's Encrypt SSL certificates.
 - **File Manager & Web Project IDE**: Full server file explorer, archive extraction, permissions management, code editor, and live terminal.
 - **PM2 & Process Supervision**: Manage Node.js / app processes with live port detection, resource metrics, and logs.
