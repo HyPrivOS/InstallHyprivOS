@@ -36,6 +36,11 @@ Whether you manage a single VPS or multi-tenant client infrastructure, **Hypriv 
   <img src="assets/dashboard.png" alt="Hypriv OS Desktop Dashboard" width="100%" />
 </p>
 
+### ℹ️ About Hypriv OS & Auto Updates
+<p align="center">
+  <img src="assets/about.png" alt="About Hypriv OS and Updates" width="100%" />
+</p>
+
 ---
 
 ## ✨ Key Features & Benefits
