@@ -137,11 +137,27 @@ If you encounter any issues or have feature requests, please feel free to open a
 
 ---
 
-## ☕ Buy Me A Coffee
 
-If you find **Hypriv OS** helpful and want to support its development, consider buying me a coffee!
+## ☕ Support Hypriv OS
 
-- **UPI ID**: `hyprivos@nyes`
+### Fuel the Future of Server Management 🚀
+
+If Hypriv OS makes your server management easier, consider supporting its development.
+
+Every contribution helps us build better tools, introduce new features, and make Linux server management more powerful.
+
+<p align="center">
+  <img src="assets/upi-qr.png" alt="Hypriv OS UPI Payment QR Code" width="260" />
+  <br/>
+  <strong>SCAN • PAY • SUPPORT</strong>
+  <br/><br/>
+  <strong>UPI ID</strong>
+  <br/>
+  <code>hyprivos@nyes</code>
+  <br/><br/>
+  <sub>Thank you for supporting independent development ❤️</sub>
+</p>
+
 
 ---
 
