@@ -141,7 +141,7 @@ If you encounter any issues or have feature requests, please feel free to open a
 
 If you find **Hypriv OS** helpful and want to support its development, consider buying me a coffee!
 
-- **UPI ID**: `warriorabhiii@axisb`
+- **UPI ID**: `hyprivos@nyes`
 
 ---
 
