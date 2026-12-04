@@ -220,7 +220,7 @@ openbox-session &
 sleep 2
 BROWSER=$(command -v chromium-browser || command -v chromium || command -v google-chrome)
 while true; do
-  "$BROWSER" --kiosk --noerrdialogs --disable-infobars --no-first-run --check-for-update-interval=31536000 "http://127.0.0.1:3456"
+  "$BROWSER" --no-sandbox --user-data-dir=/tmp/hypriv-kiosk --kiosk --noerrdialogs --disable-infobars --no-first-run --check-for-update-interval=31536000 "http://127.0.0.1:3456"
   sleep 2
 done
 XEOF
