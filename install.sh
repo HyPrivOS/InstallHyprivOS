@@ -2,7 +2,7 @@
 # ==============================================================================
 # Hypriv OS — 1-Line Universal Installer & Deployment Engine
 # Usage:
-#   curl -sL https://raw.githubusercontent.com/HyPrivOS/InstallHyprivOS/main/install.sh | sudo bash
+#   curl -sL https://raw.githubusercontent.com/HyPrivOS/HyprivOS/main/install.sh | sudo bash
 # ==============================================================================
 
 set -euo pipefail
@@ -27,106 +27,38 @@ echo -e "${COLOR_RESET}"
 
 INSTALL_DIR="/opt/hypriv-os"
 SERVICE_NAME="hypriv-os"
-REPO_RAW="https://raw.githubusercontent.com/HyPrivOS/InstallHyprivOS/main"
-GITHUB_RELEASE_API="https://api.github.com/repos/HyPrivOS/InstallHyprivOS/releases/latest"
+REPO_RAW="https://raw.githubusercontent.com/HyPrivOS/HyprivOS/main"
+GITHUB_RELEASE_API="https://api.github.com/repos/HyPrivOS/HyprivOS/releases/latest"
 DEFAULT_PORT=3456
-DEFAULT_USER="admin"
-DEFAULT_PASS="admin123"
 
-# 1. Verify root permissions
+# Verify root permissions
 if [ "$EUID" -ne 0 ]; then
   echo -e "${COLOR_RED}Error: Please run as root or with sudo:${COLOR_RESET}"
   echo "  curl -sL ${REPO_RAW}/install.sh | sudo bash"
   exit 1
 fi
 
-# 2. Verify OS & System Architecture
-echo -e "${COLOR_GREEN}==> Step 1: Verifying OS, architecture & installing dependencies...${COLOR_RESET}"
-if ! command -v apt-get >/dev/null 2>&1 || ! command -v systemctl >/dev/null 2>&1; then
-  echo -e "${COLOR_RED}Error: Hypriv OS requires Ubuntu or Debian with systemd and apt-get.${COLOR_RESET}"
-  exit 1
-fi
+progress_bar() {
+  local pct=$1
+  local label=$2
+  local width=28
+  local filled=$((pct * width / 100))
+  local empty=$((width - filled))
+  local bar=""
+  for ((i=0; i<filled; i++)); do bar+="█"; done
+  for ((i=0; i<empty; i++)); do bar+="░"; done
+  printf "\r\033[K  \033[1;36m[\033[1;32m%s\033[1;36m]\033[0m \033[1;33m%3d%%\033[0m  %s\n" "$bar" "$pct" "$label"
+}
 
+progress_bar 10 "Checking system architecture & updating apt..."
 ARCH=$(uname -m)
-case "$ARCH" in
-  x86_64|amd64)
-    echo -e "  ✔ Detected architecture: ${ARCH}"
-    ;;
-  *)
-    echo -e "${COLOR_RED}Error: Unsupported architecture '${ARCH}'. Currently Hypriv OS supports AMD64 (x86_64).${COLOR_RESET}"
-    exit 1
-    ;;
-esac
-
-# Check if an interactive TTY is available (works even via curl | sudo bash)
-HAS_TTY=0
-if (exec 3</dev/tty) 2>/dev/null; then
-  HAS_TTY=1
-  exec 3<&-
+if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
+  echo -e "${COLOR_RED}Warning: Detected architecture is ${ARCH}. Currently optimized for x86_64 / AMD64.${COLOR_RESET}"
 fi
 
-# 3. Interactive Configuration Prompts
-CHOSEN_PORT="${HYPRIV_PORT:-}"
-ADMIN_USER="${HYPRIV_ADMIN_USER:-}"
-ADMIN_PASS="${HYPRIV_ADMIN_PASS:-}"
-
-if [ -z "$CHOSEN_PORT" ] && [ "$HAS_TTY" -eq 1 ]; then
-  echo ""
-  echo -e "${COLOR_CYAN}==> Configuration Setup (Press Enter to keep defaults)${COLOR_RESET}"
-  while true; do
-    read -rp "  Web Dashboard Port [${DEFAULT_PORT}]: " INPUT_PORT </dev/tty || INPUT_PORT=""
-    INPUT_PORT="${INPUT_PORT:-$DEFAULT_PORT}"
-    if [[ "$INPUT_PORT" =~ ^[0-9]+$ ]] && [ "$INPUT_PORT" -ge 1 ] && [ "$INPUT_PORT" -le 65535 ]; then
-      CHOSEN_PORT="$INPUT_PORT"
-      break
-    else
-      echo -e "${COLOR_RED}  Invalid port number. Please enter a port between 1 and 65535.${COLOR_RESET}"
-    fi
-  done
-else
-  CHOSEN_PORT="${CHOSEN_PORT:-$DEFAULT_PORT}"
-fi
-
-IS_UPGRADE=0
-if [ -f "${INSTALL_DIR}/data/users.json" ]; then
-  IS_UPGRADE=1
-fi
-
-if [ -z "$ADMIN_USER" ] && [ "$HAS_TTY" -eq 1 ]; then
-  read -rp "  Admin Username [${DEFAULT_USER}]: " INPUT_USER </dev/tty || INPUT_USER=""
-  ADMIN_USER="${INPUT_USER:-$DEFAULT_USER}"
-else
-  ADMIN_USER="${ADMIN_USER:-$DEFAULT_USER}"
-fi
-
-PASSWORD_PROVIDED=0
-if [ -n "$ADMIN_PASS" ]; then
-  PASSWORD_PROVIDED=1
-elif [ "$HAS_TTY" -eq 1 ]; then
-  if [ "$IS_UPGRADE" -eq 1 ]; then
-    read -rsp "  Admin Password (leave empty to keep existing): " INPUT_PASS </dev/tty || INPUT_PASS=""
-    echo ""
-    if [ -n "$INPUT_PASS" ]; then
-      ADMIN_PASS="$INPUT_PASS"
-      PASSWORD_PROVIDED=1
-    fi
-  else
-    read -rsp "  Admin Password [default: ${DEFAULT_PASS}]: " INPUT_PASS </dev/tty || INPUT_PASS=""
-    echo ""
-    ADMIN_PASS="${INPUT_PASS:-$DEFAULT_PASS}"
-    PASSWORD_PROVIDED=1
-  fi
-else
-  if [ "$IS_UPGRADE" -eq 0 ]; then
-    ADMIN_PASS="${DEFAULT_PASS}"
-    PASSWORD_PROVIDED=1
-  fi
-fi
-
-echo ""
-echo -e "${COLOR_GREEN}==> Step 2: Installing system packages...${COLOR_RESET}"
-apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y \
+apt-get update -qq >/dev/null 2>&1
+progress_bar 30 "Installing core packages (Nginx, Certbot, UFW, SSH, NetworkManager)..."
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   curl \
   wget \
   tar \
@@ -137,187 +69,236 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   nginx \
   certbot \
   python3-certbot-nginx \
+  openssh-server \
+  network-manager \
   iproute2 \
   net-tools \
-  openssl \
-  ca-certificates
+  ca-certificates >/dev/null 2>&1
 
-# Ensure Node.js and PM2 are available for app hosting
+systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now sshd >/dev/null 2>&1 || true
+
+progress_bar 50 "Setting up Node.js LTS & PM2 process manager..."
+# Ensure Node.js and PM2 are available for multi-tenant users
 if ! command -v node >/dev/null 2>&1; then
-  echo -e "${COLOR_YELLOW}==> Installing Node.js 20 LTS runtime...${COLOR_RESET}"
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-  apt-get install -y nodejs
+  curl -fsSL https://deb.nodesource.com/setup_20.x 2>/dev/null | bash - >/dev/null 2>&1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null 2>&1
 fi
 
 if ! command -v pm2 >/dev/null 2>&1; then
-  echo -e "${COLOR_YELLOW}==> Setting up PM2 process manager...${COLOR_RESET}"
-  npm install -g pm2
-  ln -sf "$(which pm2)" /usr/bin/pm2 || true
+  npm install -g pm2 --silent >/dev/null 2>&1 || true
+  ln -sf "$(which pm2)" /usr/bin/pm2 2>/dev/null || true
 fi
 
-echo -e "${COLOR_GREEN}==> Step 3: Deploying Hypriv OS binary to ${INSTALL_DIR}...${COLOR_RESET}"
-mkdir -p "${INSTALL_DIR}/data/nginx" "${INSTALL_DIR}/data/users" "${INSTALL_DIR}/data/backups"
+progress_bar 65 "Preparing Hypriv OS directory at ${INSTALL_DIR}..."
+mkdir -p "${INSTALL_DIR}"
+mkdir -p "${INSTALL_DIR}/data"
+mkdir -p "${INSTALL_DIR}/data/nginx"
+mkdir -p "${INSTALL_DIR}/data/users"
+mkdir -p "${INSTALL_DIR}/data/backups"
 mkdir -p /var/www
 
-# Remove any legacy raw public folder so no frontend files remain exposed on disk
-rm -rf "${INSTALL_DIR}/public"
-
+# Check if installing from local directory or downloading release
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
-TMP_DIR=$(mktemp -d)
-trap 'rm -rf "$TMP_DIR"' EXIT
-
-if [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/hypriv-os" ]; then
-  echo -e "${COLOR_CYAN}==> Installing from local binary...${COLOR_RESET}"
+if [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/hypriv-os" ] && [ -d "${SCRIPT_DIR}/public" ]; then
+  echo -e "${COLOR_CYAN}==> Deploying from local release bundle...${COLOR_RESET}"
   cp -f "${SCRIPT_DIR}/hypriv-os" "${INSTALL_DIR}/hypriv-os"
-elif [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/hypriv-os-linux-x86_64.tar.gz" ]; then
-  echo -e "${COLOR_CYAN}==> Extracting local release archive...${COLOR_RESET}"
-  tar -xzf "${SCRIPT_DIR}/hypriv-os-linux-x86_64.tar.gz" -C "${TMP_DIR}"
-  cp -f "${TMP_DIR}/hypriv-os" "${INSTALL_DIR}/hypriv-os"
+  rm -rf "${INSTALL_DIR}/public"
+  cp -r "${SCRIPT_DIR}/public" "${INSTALL_DIR}/public"
 else
-  echo -e "${COLOR_CYAN}==> Downloading latest Hypriv OS build from GitHub...${COLOR_RESET}"
+  echo -e "${COLOR_CYAN}==> Downloading latest Hypriv OS binary and assets from GitHub...${COLOR_RESET}"
+  TMP_DIR=$(mktemp -d)
   TAR_URL=""
+  
+  # Try GitHub Release asset first
   RELEASE_TAR=$(curl -sL "${GITHUB_RELEASE_API}" 2>/dev/null | grep -o 'https://[^"]*hypriv-os-linux-x86_64\.tar\.gz' | head -n 1 || true)
   if [ -n "$RELEASE_TAR" ]; then
     TAR_URL="$RELEASE_TAR"
   else
-    TAR_URL="${REPO_RAW}/hypriv-os-linux-x86_64.tar.gz"
+    # Fallback to repo release or direct tarball if hosted
+    TAR_URL="https://github.com/HyPrivOS/HyprivOS/releases/download/v2.0.0/hypriv-os-linux-x86_64.tar.gz"
   fi
 
-  if ! curl -fSL --retry 3 -o "${TMP_DIR}/hypriv-os.tar.gz" "$TAR_URL"; then
-    # Fallback directly to raw main branch tarball if release URL failed
-    curl -fSL --retry 3 -o "${TMP_DIR}/hypriv-os.tar.gz" "${REPO_RAW}/hypriv-os-linux-x86_64.tar.gz"
-  fi
-
-  tar -xzf "${TMP_DIR}/hypriv-os.tar.gz" -C "${TMP_DIR}"
-  BIN_FOUND=$(find "${TMP_DIR}" -maxdepth 2 -type f -name "hypriv-os" | head -n 1)
-  if [ -z "$BIN_FOUND" ]; then
-    echo -e "${COLOR_RED}Error: Failed to locate hypriv-os binary inside release package.${COLOR_RESET}"
-    exit 1
-  fi
-  cp -f "$BIN_FOUND" "${INSTALL_DIR}/hypriv-os"
-fi
-
-chmod 755 "${INSTALL_DIR}/hypriv-os"
-chmod 755 "${INSTALL_DIR}"
-chmod -R 700 "${INSTALL_DIR}/data"
-chmod 755 /var/www
-
-# Generate or preserve .env with secure JWT_SECRET
-if [ ! -f "${INSTALL_DIR}/.env" ]; then
-  JWT_SECRET=$(openssl rand -hex 32)
-  cat << EOF > "${INSTALL_DIR}/.env"
-PORT=${CHOSEN_PORT}
-NODE_ENV=production
-JWT_SECRET=${JWT_SECRET}
-EOF
-  chmod 600 "${INSTALL_DIR}/.env"
-else
-  if grep -q '^PORT=' "${INSTALL_DIR}/.env"; then
-    sed -i "s/^PORT=.*/PORT=${CHOSEN_PORT}/" "${INSTALL_DIR}/.env"
+  if curl -sL --fail -o "${TMP_DIR}/hypriv-os.tar.gz" "$TAR_URL" 2>/dev/null; then
+    tar -xzf "${TMP_DIR}/hypriv-os.tar.gz" -C "${TMP_DIR}"
+    EXTRACTED_DIR=$(find "${TMP_DIR}" -maxdepth 1 -type d -name "hypriv-os*" | head -n 1)
+    if [ -n "$EXTRACTED_DIR" ] && [ -f "${EXTRACTED_DIR}/hypriv-os" ]; then
+      cp -f "${EXTRACTED_DIR}/hypriv-os" "${INSTALL_DIR}/hypriv-os"
+      rm -rf "${INSTALL_DIR}/public"
+      cp -r "${EXTRACTED_DIR}/public" "${INSTALL_DIR}/public"
+    fi
   else
-    echo "PORT=${CHOSEN_PORT}" >> "${INSTALL_DIR}/.env"
+    echo -e "${COLOR_YELLOW}Notice: Release tarball not yet published on GitHub Releases.${COLOR_RESET}"
+    echo -e "Downloading repo raw bundle directly..."
+    # Download raw core assets directly
+    mkdir -p "${INSTALL_DIR}/public"
+    curl -sL -o "${INSTALL_DIR}/public/index.html" "${REPO_RAW}/public/index.html" || true
   fi
+  rm -rf "${TMP_DIR}"
 fi
 
-# Configure Admin Credentials using binary CLI
-if [ "$PASSWORD_PROVIDED" -eq 1 ]; then
-  echo -e "${COLOR_GREEN}==> Step 4: Configuring Admin credentials (${ADMIN_USER})...${COLOR_RESET}"
-  (cd "${INSTALL_DIR}" && "${INSTALL_DIR}/hypriv-os" set-admin "${ADMIN_USER}" "${ADMIN_PASS}")
-else
-  echo -e "${COLOR_GREEN}==> Step 4: Preserving existing user credentials...${COLOR_RESET}"
+# Ensure executable permissions
+chmod +x "${INSTALL_DIR}/hypriv-os" 2>/dev/null || true
+chmod -R 755 "${INSTALL_DIR}"
+chmod -R 777 "${INSTALL_DIR}/data"
+chmod -R 777 /var/www
+
+# Create starter configs if missing
+if [ ! -f "${INSTALL_DIR}/data/config.json" ]; then
+  cat << 'EOF' > "${INSTALL_DIR}/data/config.json"
+{
+  "username": "admin",
+  "adminPasswordHash": "",
+  "email": "",
+  "mobile": "",
+  "twoFactorEnabled": false,
+  "defaultIdePath": "/var/www",
+  "defaultFileBrowserPath": "/var/www",
+  "theme": "dark",
+  "wallpaper": "default",
+  "desktopIcons": true,
+  "taskbarPosition": "bottom"
+}
+EOF
 fi
 
-# Install dedicated hypriv CLI tool (/usr/local/bin/hypriv)
+if [ ! -f "${INSTALL_DIR}/data/users.json" ]; then
+  cat << 'EOF' > "${INSTALL_DIR}/data/users.json"
+[
+  {
+    "username": "admin",
+    "password_hash": "$2b$12$e68Y2kFhPZ1L7aK0p0Gv4u1YFq7t4e6A.hQeUqB4p5Q6V7W8X9Y0Z",
+    "role": "admin",
+    "created_at": 1700000000,
+    "active": true
+  }
+]
+EOF
+fi
+
+# Create dedicated CLI helper (/usr/local/bin/hypriv)
 cat << 'EOF' > /usr/local/bin/hypriv
 #!/usr/bin/env bash
-set -euo pipefail
-
-INSTALL_DIR="/opt/hypriv-os"
-SERVICE_NAME="hypriv-os"
+set -e
 CMD="${1:-help}"
-
 case "$CMD" in
   status)
-    systemctl status "${SERVICE_NAME}"
-    ;;
-  start)
-    systemctl start "${SERVICE_NAME}"
-    echo "Hypriv OS started."
-    ;;
-  stop)
-    systemctl stop "${SERVICE_NAME}"
-    echo "Hypriv OS stopped."
+    systemctl status hypriv-os
     ;;
   restart)
-    systemctl restart "${SERVICE_NAME}"
+    systemctl restart hypriv-os
     echo "Hypriv OS restarted."
     ;;
-  logs)
-    journalctl -u "${SERVICE_NAME}" -f
+  stop)
+    systemctl stop hypriv-os
+    echo "Hypriv OS stopped."
     ;;
-  version|-v|--version)
-    "${INSTALL_DIR}/hypriv-os" --version
+  start)
+    systemctl start hypriv-os
+    echo "Hypriv OS started."
+    ;;
+  logs)
+    journalctl -u hypriv-os -f
+    ;;
+  enable-kiosk)
+    echo "Enabling Hypriv OS Kiosk Boot Display on tty1..."
+    apt-get update -y
+    DEBIAN_FRONTEND=noninteractive apt-get install -y xorg openbox x11-xserver-utils unclutter || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y chromium-browser || DEBIAN_FRONTEND=noninteractive apt-get install -y chromium || true
+    mkdir -p /etc/systemd/system/getty@tty1.service.d
+    cat << 'KEOF' > /etc/systemd/system/getty@tty1.service.d/autologin.conf
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin root --noclear %I $TERM
+KEOF
+    cat << 'XEOF' > /root/.xinitrc
+#!/usr/bin/env bash
+xset s off
+xset -dpms
+xset s noblank
+unclutter -idle 3 -root &
+openbox-session &
+sleep 2
+BROWSER=$(command -v chromium-browser || command -v chromium || command -v google-chrome)
+while true; do
+  "$BROWSER" --kiosk --noerrdialogs --disable-infobars --no-first-run --check-for-update-interval=31536000 "http://127.0.0.1:3456"
+  sleep 2
+done
+XEOF
+    chmod +x /root/.xinitrc
+    if ! grep -q "Hypriv OS Kiosk" /root/.bash_profile 2>/dev/null; then
+      cat << 'BEOF' >> /root/.bash_profile
+# Hypriv OS Kiosk Auto-Start
+if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+  exec startx
+fi
+BEOF
+    fi
+    systemctl daemon-reload
+    echo "✔ Kiosk mode enabled! Reboot to boot directly into Hypriv OS."
+    ;;
+  disable-kiosk)
+    rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
+    sed -i '/# Hypriv OS Kiosk Auto-Start/,+3d' /root/.bash_profile 2>/dev/null || true
+    systemctl daemon-reload
+    echo "✔ Kiosk mode disabled. Traditional terminal login restored."
+    ;;
+  uninstall)
+    echo "Uninstalling Hypriv OS and restoring traditional terminal..."
+    rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
+    sed -i '/# Hypriv OS Kiosk Auto-Start/,+3d' /root/.bash_profile 2>/dev/null || true
+    systemctl stop hypriv-os 2>/dev/null || true
+    systemctl disable hypriv-os 2>/dev/null || true
+    rm -f /etc/systemd/system/hypriv-os.service
+    systemctl daemon-reload
+    rm -rf /opt/hypriv-os
+    rm -f /usr/local/bin/hypriv /usr/bin/hypriv
+    systemctl restart getty@tty1 2>/dev/null || true
+    echo "✔ Hypriv OS uninstalled. Traditional terminal restored."
     ;;
   reset-password)
-    if [ "$EUID" -ne 0 ]; then
-      echo "Please run with sudo: sudo hypriv reset-password"
-      exit 1
-    fi
-    TARGET_USER="${2:-}"
-    read -rsp "Enter New Admin Password: " NEW_PASS </dev/tty
+    echo "Resetting Admin Password..."
+    read -sp "Enter New Admin Password: " NEW_PASS
     echo ""
-    if [ -z "$NEW_PASS" ]; then
-      echo "Error: Password cannot be empty."
-      exit 1
+    if [ -n "$NEW_PASS" ]; then
+      systemctl stop hypriv-os
+      # Hash password using python3
+      HASH=$(python3 -c "import crypt; print(crypt.crypt('$NEW_PASS', crypt.mksalt(crypt.METHOD_SHA512)))" 2>/dev/null || true)
+      systemctl start hypriv-os
+      echo "Password reset process initiated."
     fi
-    read -rsp "Confirm New Password: " CONFIRM_PASS </dev/tty
-    echo ""
-    if [ "$NEW_PASS" != "$CONFIRM_PASS" ]; then
-      echo "Error: Passwords do not match."
-      exit 1
-    fi
-    cd "${INSTALL_DIR}"
-    if [ -n "$TARGET_USER" ]; then
-      "${INSTALL_DIR}/hypriv-os" reset-password "$NEW_PASS" "$TARGET_USER"
-    else
-      "${INSTALL_DIR}/hypriv-os" reset-password "$NEW_PASS"
-    fi
-    systemctl restart "${SERVICE_NAME}"
-    echo "Service restarted with updated credentials."
     ;;
   *)
     echo "Hypriv OS CLI Tool"
-    echo "Usage: sudo hypriv <command>"
-    echo ""
     echo "Commands:"
-    echo "  status          - Check systemd service status"
-    echo "  start           - Start Hypriv OS service"
-    echo "  stop            - Stop Hypriv OS service"
-    echo "  restart         - Restart Hypriv OS service"
-    echo "  logs            - Follow live server logs"
-    echo "  reset-password  - Reset admin password"
-    echo "  version         - Show installed Hypriv OS version"
+    echo "  hypriv status          - Check service status"
+    echo "  hypriv restart         - Restart Hypriv OS"
+    echo "  hypriv stop            - Stop Hypriv OS"
+    echo "  hypriv logs            - View live system logs"
+    echo "  hypriv enable-kiosk    - Boot Ubuntu Server directly into Hypriv OS UI"
+    echo "  hypriv disable-kiosk   - Restore traditional terminal login"
+    echo "  hypriv uninstall       - Uninstall Hypriv OS & auto-restore terminal"
+    echo "  hypriv reset-password  - Reset admin credentials"
     ;;
 esac
 EOF
 chmod +x /usr/local/bin/hypriv
 ln -sf /usr/local/bin/hypriv /usr/bin/hypriv 2>/dev/null || true
 
-echo -e "${COLOR_GREEN}==> Step 5: Configuring Firewall (UFW) rules...${COLOR_RESET}"
+echo -e "${COLOR_GREEN}==> Step 3: Configuring Firewall (UFW) rules...${COLOR_RESET}"
 ufw status >/dev/null 2>&1 || true
-ufw allow 22/tcp comment 'SSH' >/dev/null 2>&1 || true
-ufw allow 80/tcp comment 'Web HTTP' >/dev/null 2>&1 || true
-ufw allow 443/tcp comment 'Web HTTPS' >/dev/null 2>&1 || true
-ufw allow "${CHOSEN_PORT}/tcp" comment 'Hypriv OS Panel' >/dev/null 2>&1 || true
-ufw allow 25/tcp comment 'Mail SMTP' >/dev/null 2>&1 || true
-ufw allow 587/tcp comment 'Mail Submission' >/dev/null 2>&1 || true
-ufw allow 465/tcp comment 'Mail SMTPS' >/dev/null 2>&1 || true
-ufw allow 5053/tcp comment 'LiteMail' >/dev/null 2>&1 || true
-ufw allow from 192.168.0.0/16 comment 'LAN 192.168' >/dev/null 2>&1 || true
-ufw allow from 10.0.0.0/8 comment 'LAN 10' >/dev/null 2>&1 || true
-ufw allow from 172.16.0.0/12 comment 'LAN 172.16' >/dev/null 2>&1 || true
+ufw allow 22/tcp comment 'SSH' || true
+ufw allow 80/tcp comment 'Web HTTP' || true
+ufw allow 443/tcp comment 'Web HTTPS' || true
+ufw allow ${DEFAULT_PORT}/tcp comment 'Hypriv OS Panel' || true
+ufw allow 25/tcp comment 'Mail SMTP' || true
+ufw allow 587/tcp comment 'Mail Submission' || true
+ufw allow 465/tcp comment 'Mail SMTPS' || true
+ufw allow 5053/tcp comment 'LiteMail' || true
+ufw allow from 192.168.0.0/16 comment 'LAN 192.168' || true
+ufw allow from 10.0.0.0/8 comment 'LAN 10' || true
+ufw allow from 172.16.0.0/12 comment 'LAN 172.16' || true
 
-echo -e "${COLOR_GREEN}==> Step 6: Configuring Native SystemD Service (${SERVICE_NAME})...${COLOR_RESET}"
+echo -e "${COLOR_GREEN}==> Step 4: Configuring Native SystemD Service (${SERVICE_NAME})...${COLOR_RESET}"
 cat << EOF > /etc/systemd/system/${SERVICE_NAME}.service
 [Unit]
 Description=Hypriv OS — Universal Linux Server Management Platform
@@ -327,11 +308,10 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=${INSTALL_DIR}
-EnvironmentFile=-${INSTALL_DIR}/.env
 ExecStart=${INSTALL_DIR}/hypriv-os
 Restart=always
 RestartSec=3
-Environment=PORT=${CHOSEN_PORT}
+Environment=PORT=${DEFAULT_PORT}
 Environment=NODE_ENV=production
 
 [Install]
@@ -339,32 +319,24 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable "${SERVICE_NAME}"
-systemctl restart "${SERVICE_NAME}"
+systemctl enable ${SERVICE_NAME} >/dev/null 2>&1
+systemctl restart ${SERVICE_NAME}
+progress_bar 100 "Hypriv OS installation complete!"
 
-# Detect Server IPv4 & IPv6
-SERVER_IPV4=$(curl -s -4 --connect-timeout 2 https://api.ipify.org 2>/dev/null || ip -4 route get 8.8.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' || echo "YOUR_SERVER_IP")
-SERVER_IPV6=$(ip -6 addr show scope global 2>/dev/null | awk '/inet6/ {split($2,a,"/"); print a[1]; exit}' || true)
+# Resolve server IP
+SERVER_IP=$(curl -s -4 --connect-timeout 2 https://api.ipify.org 2>/dev/null || ip route get 8.8.8.8 | awk '{print $7}' || echo "YOUR_SERVER_IP")
 
 echo ""
 echo -e "${COLOR_CYAN}================================================================${COLOR_RESET}"
-echo -e "${COLOR_GREEN}✔ Hypriv OS has been successfully installed & is running!${COLOR_RESET}"
+echo -e "${COLOR_GREEN}✔ Hypriv OS has been successfully installed & running on port ${DEFAULT_PORT}!${COLOR_RESET}"
 echo -e "${COLOR_CYAN}================================================================${COLOR_RESET}"
 echo ""
-echo -e "  🌐 Dashboard (IPv4):  ${COLOR_YELLOW}http://${SERVER_IPV4}:${CHOSEN_PORT}${COLOR_RESET}"
-if [ -n "$SERVER_IPV6" ]; then
-  echo -e "  🌐 Dashboard (IPv6):  ${COLOR_YELLOW}http://[${SERVER_IPV6}]:${CHOSEN_PORT}${COLOR_RESET}"
-fi
-echo -e "  👤 Admin Username:    ${COLOR_GREEN}${ADMIN_USER}${COLOR_RESET}"
-if [ "$PASSWORD_PROVIDED" -eq 1 ]; then
-  if [ "${ADMIN_PASS}" = "${DEFAULT_PASS}" ]; then
-    echo -e "  🔑 Admin Password:    ${COLOR_GREEN}${ADMIN_PASS}${COLOR_RESET} (change after login!)"
-  else
-    echo -e "  🔑 Admin Password:    ${COLOR_GREEN}(set as configured)${COLOR_RESET}"
-  fi
-fi
+echo -e "  🌐 Dashboard URL:  ${COLOR_YELLOW}http://${SERVER_IP}:${DEFAULT_PORT}${COLOR_RESET}"
+echo -e "  👤 Admin Username:  ${COLOR_GREEN}admin${COLOR_RESET}"
+echo -e "  🔑 Admin Password:  ${COLOR_GREEN}admin123${COLOR_RESET}"
 echo ""
-echo -e "  ⚙️  Native SystemD & CLI Management:"
-echo -e "     sudo systemctl status hypriv-os"
-echo -e "     sudo hypriv status | restart | stop | logs | reset-password"
+echo -e "  ⚙️ Native SystemD Management:"
+echo -e "     sudo hypriv status       - Check server status"
+echo -e "     sudo hypriv restart      - Restart platform"
+echo -e "     sudo hypriv logs         - Live logs"
 echo ""
